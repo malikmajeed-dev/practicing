@@ -137,7 +137,7 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
           <button
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg px-2 py-1 text-muted hover:bg-white/5 hover:text-white"
+            className="rounded-lg px-2 py-1 text-muted hover:bg-fg/5 hover:text-fg"
           >
             ✕
           </button>
@@ -150,7 +150,7 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
             <p className="mt-1 text-sm text-muted">{result.note}</p>
             <button
               onClick={onClose}
-              className="mt-6 w-full rounded-lg bg-saffron px-4 py-2.5 text-sm font-semibold text-ink"
+              className="mt-6 w-full rounded-lg bg-saffron px-4 py-2.5 text-sm font-semibold text-onaccent"
             >
               Watch it land
             </button>
@@ -173,8 +173,8 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
                     aria-pressed={category === c}
                     className={`rounded-xl border px-1 py-3 text-center text-xs font-medium ${
                       category === c
-                        ? 'border-saffron bg-saffron/10 text-white'
-                        : 'border-line text-muted hover:text-white'
+                        ? 'border-saffron bg-saffron/10 text-fg'
+                        : 'border-line text-muted hover:text-fg'
                     } disabled:opacity-35`}
                   >
                     <div className="text-xl">{CATEGORY_EMOJI[c]}</div>
@@ -243,7 +243,7 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
             <button
               onClick={send}
               disabled={!canSend}
-              className="mt-5 w-full rounded-lg bg-saffron px-4 py-2.5 text-sm font-semibold text-ink disabled:opacity-40"
+              className="mt-5 w-full rounded-lg bg-saffron px-4 py-2.5 text-sm font-semibold text-onaccent disabled:opacity-40"
             >
               {stage === 'sending' ? status : 'Post it'}
             </button>

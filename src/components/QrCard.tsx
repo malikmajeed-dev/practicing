@@ -1,24 +1,20 @@
 import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
+import { isLocalUrl, joinUrl } from '../lib/share'
 
-/** The address phones should open. Set VITE_PUBLIC_URL once the site is deployed. */
-export function joinUrl(): string {
-  const configured = import.meta.env.VITE_PUBLIC_URL as string | undefined
-  return configured && configured.length > 0 ? configured : window.location.origin
+interface Props {
+  size?: number
+  className?: string
 }
 
-export function QrCard() {
+/** A scannable join code. Always dark on white so phone cameras can read it. */
+export function QrCode({ size = 120, className = '' }: Props) {
   const url = joinUrl()
   const [src, setSrc] = useState<string | null>(null)
-  const isLocal = /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])/.test(url)
 
   useEffect(() => {
     let alive = true
-    QRCode.toDataURL(url, {
-      margin: 1,
-      width: 264,
-      color: { dark: '#0b0d14', light: '#ffffff' },
-    })
+    QRCode.toDataURL(url, { margin: 1, width: size * 2, color: { dark: '#000000', light: '#ffffff' } })
       .then((data) => {
         if (alive) setSrc(data)
       })
@@ -28,23 +24,22 @@ export function QrCard() {
     return () => {
       alive = false
     }
-  }, [url])
+  }, [url, size])
 
-  if (!src) return null
-
+  if (!src) return <div style={{ width: size, height: size }} className={className} />
   return (
-    <div className="rounded-xl border border-line bg-panel/90 p-2.5 backdrop-blur">
-      <img
-        src={src}
-        alt={`QR code that opens ${url}`}
-        width={132}
-        height={132}
-        className="rounded-md"
-      />
-      <p className="mt-2 text-center text-xs font-semibold">Scan to join</p>
-      <p className="mt-0.5 max-w-[132px] text-center text-[10px] leading-tight text-muted">
-        {isLocal ? 'Local address: works on phones only after deploy' : url.replace(/^https?:\/\//, '')}
-      </p>
-    </div>
+    <img
+      src={src}
+      alt={`QR code that opens ${url}`}
+      width={size}
+      height={size}
+      className={className}
+    />
   )
+}
+
+/** Short caption for under the code. */
+export function QrCaption() {
+  const url = joinUrl()
+  return <>{isLocalUrl(url) ? 'Local address: phones need the deployed link' : url.replace(/^https?:\/\//, '')}</>
 }

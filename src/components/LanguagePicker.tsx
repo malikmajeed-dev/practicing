@@ -49,7 +49,7 @@ export function LanguagePicker({ languages, onPick, onClose }: Props) {
           <button
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg px-2 py-1 text-muted hover:bg-white/5 hover:text-white"
+            className="rounded-lg px-2 py-1 text-muted hover:bg-fg/5 hover:text-fg"
           >
             ✕
           </button>
@@ -75,8 +75,8 @@ export function LanguagePicker({ languages, onPick, onClose }: Props) {
               <button
                 onClick={() => setChosen(l)}
                 aria-pressed={chosen?.id === l.id}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/5 ${
-                  chosen?.id === l.id ? 'bg-white/10' : ''
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-fg/5 ${
+                  chosen?.id === l.id ? 'bg-fg/10' : ''
                 }`}
               >
                 <span
@@ -95,7 +95,7 @@ export function LanguagePicker({ languages, onPick, onClose }: Props) {
           <button
             onClick={confirm}
             disabled={!chosen || saving}
-            className="w-full rounded-lg bg-saffron px-4 py-2.5 text-sm font-semibold text-ink disabled:opacity-40"
+            className="w-full rounded-lg bg-saffron px-4 py-2.5 text-sm font-semibold text-onaccent disabled:opacity-40"
           >
             {saving ? 'Saving…' : chosen ? `Play for ${chosen.name}` : 'Pick a language'}
           </button>

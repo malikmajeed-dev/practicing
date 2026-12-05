@@ -1,8 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Globe, { type GlobeMethods } from 'react-globe.gl'
+import { MeshBasicMaterial } from 'three'
 import type { Language, Post } from '../types'
 
+/** How one design draws the globe. */
+export interface GlobeStyle {
+  /** A photo texture, or flat land drawn as hexagons on a plain sphere. */
+  surface:
+    | { kind: 'photo'; image: string; bump?: string }
+    | { kind: 'hex'; sphere: string; land: string }
+  /** Atmosphere glow colour, or null for none. */
+  atmosphere: string | null
+  /** One colour for every dot and arc, or null to use each language's colour. */
+  mono: string | null
+  labelColor: string
+  /** How many of the leading languages get a text label. */
+  labels: number
+}
+
 interface Props {
+  style: GlobeStyle
   languages: Language[]
   posts: Post[]
   points: Record<number, number>
@@ -13,7 +30,6 @@ interface Props {
 }
 
 interface Arc {
-  id: string
   startLat: number
   startLng: number
   endLat: number
@@ -28,55 +44,32 @@ interface Ring {
   color: string
 }
 
-const MAX_ARCS = 80
-
-/** Older arcs fade back so the newest ones and the globe stay readable. */
-function faded(color: string): string {
-  return color.startsWith('hsl(') ? color.replace('hsl(', 'hsla(').replace(')', ', 0.35)') : color
+interface Feature {
+  properties: { ISO_A2: string }
 }
 
-/**
- * Each language is drawn at its headquarters as its own name in its own
- * script. Idle languages are small and dim; scoring languages become a
- * pill that grows with their points.
- */
-function paintMarker(
-  root: HTMLElement,
-  lang: Language,
-  pts: number,
-  selected: boolean,
-  mine: boolean,
-  compact: boolean,
-) {
-  const inner = root.firstElementChild as HTMLElement
-  const name = inner.children[0] as HTMLElement
-  const count = inner.children[1] as HTMLElement
-  const active = pts > 0
-  const scale = compact ? 0.72 : 1
-  const size = (active ? Math.min(20, 12 + Math.log2(1 + pts) * 1.6) : 10) * scale
+const MAX_ARCS = 60
 
-  name.style.fontSize = `${size}px`
-  name.style.color = active || selected || mine ? '#ffffff' : lang.color
-  count.textContent = active ? String(pts) : ''
-  count.style.display = active ? 'inline-block' : 'none'
-  count.style.fontSize = `${11 * scale}px`
-  // On small screens idle languages would bury the globe, so hide them.
-  root.style.display = compact && !active && !selected && !mine ? 'none' : ''
-  count.style.background = lang.color
+function withAlpha(color: string, alpha: number): string {
+  if (color.startsWith('hsl(')) return color.replace('hsl(', 'hsla(').replace(')', `, ${alpha})`)
+  if (/^#[0-9a-f]{6}$/i.test(color)) {
+    const n = parseInt(color.slice(1), 16)
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+  }
+  return color
+}
 
-  inner.style.opacity = active || selected || mine ? '1' : '0.6'
-  inner.style.padding = active || selected || mine ? (compact ? '1px 6px' : '3px 8px') : '0'
-  inner.style.background = active || selected || mine ? 'rgba(11,13,20,0.82)' : 'transparent'
-  inner.style.border =
-    active || selected || mine
-      ? `${selected ? 2 : 1}px solid ${selected ? '#ffffff' : lang.color}`
-      : '0'
-  inner.style.boxShadow = mine ? `0 0 14px ${lang.color}` : 'none'
-  root.style.zIndex = selected ? '3' : active ? '2' : '1'
-  root.title = `${lang.name} · ${lang.hq_name} · ${pts} ${pts === 1 ? 'point' : 'points'}`
+let countriesCache: Promise<Feature[]> | null = null
+function loadCountries(): Promise<Feature[]> {
+  countriesCache ??= fetch('/countries.geojson')
+    .then((r) => r.json())
+    .then((d: { features: Feature[] }) => d.features.filter((f) => f.properties.ISO_A2 !== 'AQ'))
+    .catch(() => [])
+  return countriesCache
 }
 
 export function GlobeView({
+  style,
   languages,
   posts,
   points,
@@ -87,13 +80,9 @@ export function GlobeView({
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const globeRef = useRef<GlobeMethods | undefined>(undefined)
-  const markers = useRef(new Map<number, HTMLElement>())
-  const onSelectRef = useRef(onSelect)
   const [size, setSize] = useState({ w: 0, h: 0 })
-
-  useEffect(() => {
-    onSelectRef.current = onSelect
-  }, [onSelect])
+  const [countries, setCountries] = useState<Feature[]>([])
+  const isHex = style.surface.kind === 'hex'
 
   useEffect(() => {
     const el = wrapRef.current
@@ -106,94 +95,71 @@ export function GlobeView({
     return () => ro.disconnect()
   }, [])
 
-  const byId = useMemo(() => new Map(languages.map((l) => [l.id, l])), [languages])
-
-  const markerFor = useCallback((d: object) => {
-    const lang = d as Language
-    const existing = markers.current.get(lang.id)
-    if (existing) return existing
-
-    const root = document.createElement('div')
-    root.style.pointerEvents = 'auto'
-    root.style.cursor = 'pointer'
-    root.style.transition = 'opacity 200ms'
-    root.setAttribute('role', 'button')
-    root.setAttribute('aria-label', `${lang.name}, headquarters ${lang.hq_name}`)
-
-    const inner = document.createElement('div')
-    inner.style.display = 'flex'
-    inner.style.alignItems = 'center'
-    inner.style.gap = '6px'
-    inner.style.borderRadius = '999px'
-    inner.style.whiteSpace = 'nowrap'
-    inner.style.lineHeight = '1.5'
-    inner.style.textShadow = '0 1px 3px rgba(0,0,0,0.9)'
-    inner.style.transition = 'all 300ms'
-
-    const name = document.createElement('span')
-    name.textContent = lang.native_name
-    name.style.fontWeight = '600'
-
-    const count = document.createElement('span')
-    count.style.borderRadius = '999px'
-    count.style.padding = '0 6px'
-    count.style.fontSize = '11px'
-    count.style.fontWeight = '700'
-    count.style.color = '#0b0d14'
-    count.style.textShadow = 'none'
-
-    inner.append(name, count)
-    root.append(inner)
-    root.addEventListener('click', () => onSelectRef.current(lang.id))
-    paintMarker(root, lang, 0, false, false, false)
-    markers.current.set(lang.id, root)
-    return root
-  }, [])
-
-  // Markers are plain DOM nodes owned by the globe, so repaint them by hand.
   useEffect(() => {
-    for (const lang of languages) {
-      const el = markers.current.get(lang.id)
-      if (el) {
-        paintMarker(
-          el,
-          lang,
-          points[lang.id] ?? 0,
-          lang.id === selectedId,
-          lang.id === myLanguageId,
-          size.w < 520,
-        )
-      }
+    if (!isHex) return
+    let alive = true
+    void loadCountries().then((f) => {
+      if (alive) setCountries(f)
+    })
+    return () => {
+      alive = false
     }
-  }, [languages, points, selectedId, myLanguageId, size])
+  }, [isHex])
+
+  const sphereColor = style.surface.kind === 'hex' ? style.surface.sphere : null
+  const material = useMemo(
+    () => (sphereColor ? new MeshBasicMaterial({ color: sphereColor }) : undefined),
+    [sphereColor],
+  )
+  useEffect(() => () => material?.dispose(), [material])
+
+  const byId = useMemo(() => new Map(languages.map((l) => [l.id, l])), [languages])
+  const colorOf = (l: Language) => style.mono ?? l.color
 
   const arcs = useMemo<Arc[]>(() => {
     const out: Arc[] = []
     for (const p of posts.slice(0, MAX_ARCS)) {
       const lang = byId.get(p.language_id)
       if (!lang) continue
+      const fresh = freshIds.has(p.id)
+      const base = style.mono ?? lang.color
       out.push({
-        id: p.id,
         startLat: p.lat,
         startLng: p.lng,
         endLat: lang.hq_lat,
         endLng: lang.hq_lng,
-        color: freshIds.has(p.id) ? lang.color : faded(lang.color),
-        fresh: freshIds.has(p.id),
+        color: fresh ? base : withAlpha(base, 0.3),
+        fresh,
       })
     }
     return out
-  }, [posts, byId, freshIds])
+  }, [posts, byId, freshIds, style.mono])
 
   const rings = useMemo<Ring[]>(() => {
     const out: Ring[] = []
     for (const p of posts) {
       if (!freshIds.has(p.id)) continue
       const lang = byId.get(p.language_id)
-      if (lang) out.push({ lat: lang.hq_lat, lng: lang.hq_lng, color: lang.color })
+      if (lang) out.push({ lat: lang.hq_lat, lng: lang.hq_lng, color: style.mono ?? lang.color })
     }
     return out
-  }, [posts, byId, freshIds])
+  }, [posts, byId, freshIds, style.mono])
+
+  // Label only the leaders, plus the visitor's language and the selected one.
+  const labelled = useMemo(() => {
+    const leaders = [...languages]
+      .filter((l) => (points[l.id] ?? 0) > 0)
+      .sort((a, b) => (points[b.id] ?? 0) - (points[a.id] ?? 0))
+      .slice(0, size.w < 520 ? Math.min(5, style.labels) : style.labels)
+    const ids = new Set(leaders.map((l) => l.id))
+    for (const id of [myLanguageId, selectedId]) {
+      const extra = id != null ? byId.get(id) : undefined
+      if (extra && !ids.has(extra.id)) leaders.push(extra)
+    }
+    return leaders
+  }, [languages, points, myLanguageId, selectedId, byId, style.labels, size.w])
+
+  const altitude = (l: Language) => 0.008 + Math.min(0.3, Math.log2(1 + (points[l.id] ?? 0)) * 0.028)
 
   const onReady = () => {
     const g = globeRef.current
@@ -204,7 +170,7 @@ export function GlobeView({
     controls.addEventListener('start', () => {
       controls.autoRotate = false
     })
-    g.pointOfView({ lat: 25, lng: 60, altitude: 2.3 }, 0)
+    g.pointOfView({ lat: 25, lng: 60, altitude: 2.2 }, 0)
   }
 
   useEffect(() => {
@@ -225,22 +191,43 @@ export function GlobeView({
           height={size.h}
           onGlobeReady={onReady}
           backgroundColor="rgba(0,0,0,0)"
-          globeImageUrl="/earth-night.jpg"
-          bumpImageUrl="/earth-topology.png"
-          atmosphereColor="#f5b041"
-          atmosphereAltitude={0.16}
-          htmlElementsData={languages}
-          htmlLat={(d) => (d as Language).hq_lat}
-          htmlLng={(d) => (d as Language).hq_lng}
-          htmlAltitude={0.012}
-          htmlElement={markerFor}
-          htmlElementVisibilityModifier={(el, visible) => {
-            el.style.opacity = visible ? '1' : '0'
-            el.style.pointerEvents = visible ? 'auto' : 'none'
+          globeImageUrl={style.surface.kind === 'photo' ? style.surface.image : null}
+          bumpImageUrl={style.surface.kind === 'photo' ? (style.surface.bump ?? null) : null}
+          globeMaterial={material}
+          showAtmosphere={style.atmosphere !== null}
+          atmosphereColor={style.atmosphere ?? '#ffffff'}
+          atmosphereAltitude={0.14}
+          hexPolygonsData={isHex ? countries : []}
+          hexPolygonResolution={3}
+          hexPolygonMargin={0.45}
+          hexPolygonUseDots
+          hexPolygonColor={() => (style.surface.kind === 'hex' ? style.surface.land : '#000')}
+          pointsData={languages}
+          pointLat={(d) => (d as Language).hq_lat}
+          pointLng={(d) => (d as Language).hq_lng}
+          pointColor={(d) => colorOf(d as Language)}
+          pointAltitude={(d) => altitude(d as Language)}
+          pointRadius={(d) => ((d as Language).id === selectedId ? 0.7 : 0.38)}
+          pointLabel={(d) => {
+            const l = d as Language
+            const pts = points[l.id] ?? 0
+            return `<div style="background:#111;border-radius:4px;padding:5px 9px;font:12px system-ui;color:#fff"><b>${l.name}</b> · ${l.hq_name} · ${pts} ${pts === 1 ? 'point' : 'points'}</div>`
           }}
+          onPointClick={(d) => onSelect((d as Language).id)}
+          pointsTransitionDuration={600}
+          labelsData={labelled}
+          labelLat={(d) => (d as Language).hq_lat}
+          labelLng={(d) => (d as Language).hq_lng}
+          labelText={(d) => (d as Language).name}
+          labelColor={() => style.labelColor}
+          labelSize={0.85}
+          labelDotRadius={0}
+          labelAltitude={(d) => altitude(d as Language) + 0.02}
+          labelResolution={2}
+          onLabelClick={(d) => onSelect((d as Language).id)}
           arcsData={arcs}
           arcColor={(d: object) => (d as Arc).color}
-          arcStroke={(d: object) => ((d as Arc).fresh ? 1 : 0.18)}
+          arcStroke={(d: object) => ((d as Arc).fresh ? 1 : 0.2)}
           arcAltitudeAutoScale={0.4}
           arcDashLength={0.5}
           arcDashGap={0.25}
