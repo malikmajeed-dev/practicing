@@ -29,3 +29,16 @@ npm run dev
    Without a key, posts still score but their photos stay hidden.
 
 Speaker counts are approximate and shown only for the per-million ranking.
+
+## Test data
+
+Rehearsal rows are marked `is_demo` in `posts`. Remove them all with:
+
+```sql
+delete from public.posts where is_demo;
+```
+
+## Phone QR code
+
+The QR code points at `VITE_PUBLIC_URL` if set, otherwise the current address.
+Set it to the deployed URL so phones can join.

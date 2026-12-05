@@ -12,7 +12,7 @@ const CATEGORY_HINT: Record<Category, string> = {
   instrument: 'a musical instrument',
 }
 
-const VISION_TIMEOUT_MS = 8000
+const VISION_TIMEOUT_MS = 6000
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -33,20 +33,13 @@ interface Verdict {
   label: string
 }
 
-/** Ask the vision model what the photo shows. Returns null when it can't be checked. */
-async function inspect(image: Uint8Array, category: Category): Promise<Verdict | null> {
-  const apiKey = Deno.env.get('GEMINI_API_KEY')
-  if (!apiKey) return null
-  const model = Deno.env.get('VISION_MODEL') ?? 'gemini-flash-latest'
-  const prompt =
-    `A user submitted this photo to the "${category}" category of a public game about languages. ` +
-    `The category accepts: ${CATEGORY_HINT[category]}. ` +
-    'Reply with JSON only. ' +
-    '"safe": false if the image contains nudity, sexual content, graphic violence, hate symbols or anything unsuitable for a public all-ages page; otherwise true. ' +
-    '"matches_category": true if the main subject plausibly fits the category. Be generous. ' +
-    '"label": at most 6 words naming the object shown, for example "Plate of chapli kabab". ' +
-    'Name the object only. Do not describe, identify or judge any person, and do not judge whether the item is authentic to any culture.'
-
+/** One attempt against one model. Returns null when it can't be checked. */
+async function askModel(
+  model: string,
+  apiKey: string,
+  imageBase64: string,
+  prompt: string,
+): Promise<Verdict | null> {
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -58,7 +51,7 @@ async function inspect(image: Uint8Array, category: Category): Promise<Verdict |
           contents: [
             {
               parts: [
-                { inline_data: { mime_type: 'image/jpeg', data: encodeBase64(image) } },
+                { inline_data: { mime_type: 'image/jpeg', data: imageBase64 } },
                 { text: prompt },
               ],
             },
@@ -80,7 +73,7 @@ async function inspect(image: Uint8Array, category: Category): Promise<Verdict |
       },
     )
     if (!res.ok) {
-      console.error('vision http error', res.status, (await res.text()).slice(0, 300))
+      console.error('vision http error', model, res.status, (await res.text()).slice(0, 200))
       return null
     }
     const data = await res.json()
@@ -93,9 +86,38 @@ async function inspect(image: Uint8Array, category: Category): Promise<Verdict |
     const label = typeof parsed.label === 'string' ? parsed.label.trim().slice(0, 60) : ''
     return { safe: parsed.safe, matches_category: parsed.matches_category, label }
   } catch (err) {
-    console.error('vision failed', err)
+    console.error('vision failed', model, err)
     return null
   }
+}
+
+/**
+ * Ask the vision model what the photo shows. Free-tier models are often
+ * overloaded, so try a second model before giving up. The lite model goes
+ * first because it answered when the full one timed out in testing. Returns
+ * null when neither could check the photo.
+ */
+async function inspect(image: Uint8Array, category: Category): Promise<Verdict | null> {
+  const apiKey = Deno.env.get('GEMINI_API_KEY')
+  if (!apiKey) return null
+  const models = [
+    Deno.env.get('VISION_MODEL') ?? 'gemini-flash-lite-latest',
+    Deno.env.get('VISION_FALLBACK_MODEL') ?? 'gemini-flash-latest',
+  ]
+  const prompt =
+    `A user submitted this photo to the "${category}" category of a public game about languages. ` +
+    `The category accepts: ${CATEGORY_HINT[category]}. ` +
+    'Reply with JSON only. ' +
+    '"safe": false if the image contains nudity, sexual content, graphic violence, hate symbols or anything unsuitable for a public all-ages page; otherwise true. ' +
+    '"matches_category": true if the main subject plausibly fits the category. Be generous. ' +
+    '"label": at most 6 words naming the object shown, for example "Plate of chapli kabab". ' +
+    'Name the object only. Do not describe, identify or judge any person, and do not judge whether the item is authentic to any culture.'
+  const imageBase64 = encodeBase64(image)
+  for (const model of models) {
+    const verdict = await askModel(model, apiKey, imageBase64, prompt)
+    if (verdict) return verdict
+  }
+  return null
 }
 
 Deno.serve(async (req) => {
@@ -141,11 +163,15 @@ Deno.serve(async (req) => {
     if (photoPath) await admin.storage.from('photos').remove([photoPath])
   }
 
-  const { data: profile } = await admin
+  const { data: profile, error: profileError } = await admin
     .from('profiles')
     .select('language_id')
     .eq('user_id', userId)
     .maybeSingle()
+  if (profileError) {
+    console.error('profile lookup failed', profileError)
+    return json({ error: 'Could not save your post. Try again.' }, 500)
+  }
   if (!profile) {
     await removePhoto()
     return json({ error: 'Pick your language first.' }, 400)

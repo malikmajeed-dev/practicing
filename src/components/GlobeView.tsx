@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Globe, { type GlobeMethods } from 'react-globe.gl'
 import type { Language, Post } from '../types'
 
@@ -28,7 +28,53 @@ interface Ring {
   color: string
 }
 
-const MAX_ARCS = 250
+const MAX_ARCS = 80
+
+/** Older arcs fade back so the newest ones and the globe stay readable. */
+function faded(color: string): string {
+  return color.startsWith('hsl(') ? color.replace('hsl(', 'hsla(').replace(')', ', 0.35)') : color
+}
+
+/**
+ * Each language is drawn at its headquarters as its own name in its own
+ * script. Idle languages are small and dim; scoring languages become a
+ * pill that grows with their points.
+ */
+function paintMarker(
+  root: HTMLElement,
+  lang: Language,
+  pts: number,
+  selected: boolean,
+  mine: boolean,
+  compact: boolean,
+) {
+  const inner = root.firstElementChild as HTMLElement
+  const name = inner.children[0] as HTMLElement
+  const count = inner.children[1] as HTMLElement
+  const active = pts > 0
+  const scale = compact ? 0.72 : 1
+  const size = (active ? Math.min(20, 12 + Math.log2(1 + pts) * 1.6) : 10) * scale
+
+  name.style.fontSize = `${size}px`
+  name.style.color = active || selected || mine ? '#ffffff' : lang.color
+  count.textContent = active ? String(pts) : ''
+  count.style.display = active ? 'inline-block' : 'none'
+  count.style.fontSize = `${11 * scale}px`
+  // On small screens idle languages would bury the globe, so hide them.
+  root.style.display = compact && !active && !selected && !mine ? 'none' : ''
+  count.style.background = lang.color
+
+  inner.style.opacity = active || selected || mine ? '1' : '0.6'
+  inner.style.padding = active || selected || mine ? (compact ? '1px 6px' : '3px 8px') : '0'
+  inner.style.background = active || selected || mine ? 'rgba(11,13,20,0.82)' : 'transparent'
+  inner.style.border =
+    active || selected || mine
+      ? `${selected ? 2 : 1}px solid ${selected ? '#ffffff' : lang.color}`
+      : '0'
+  inner.style.boxShadow = mine ? `0 0 14px ${lang.color}` : 'none'
+  root.style.zIndex = selected ? '3' : active ? '2' : '1'
+  root.title = `${lang.name} · ${lang.hq_name} · ${pts} ${pts === 1 ? 'point' : 'points'}`
+}
 
 export function GlobeView({
   languages,
@@ -41,7 +87,13 @@ export function GlobeView({
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const globeRef = useRef<GlobeMethods | undefined>(undefined)
+  const markers = useRef(new Map<number, HTMLElement>())
+  const onSelectRef = useRef(onSelect)
   const [size, setSize] = useState({ w: 0, h: 0 })
+
+  useEffect(() => {
+    onSelectRef.current = onSelect
+  }, [onSelect])
 
   useEffect(() => {
     const el = wrapRef.current
@@ -56,6 +108,65 @@ export function GlobeView({
 
   const byId = useMemo(() => new Map(languages.map((l) => [l.id, l])), [languages])
 
+  const markerFor = useCallback((d: object) => {
+    const lang = d as Language
+    const existing = markers.current.get(lang.id)
+    if (existing) return existing
+
+    const root = document.createElement('div')
+    root.style.pointerEvents = 'auto'
+    root.style.cursor = 'pointer'
+    root.style.transition = 'opacity 200ms'
+    root.setAttribute('role', 'button')
+    root.setAttribute('aria-label', `${lang.name}, headquarters ${lang.hq_name}`)
+
+    const inner = document.createElement('div')
+    inner.style.display = 'flex'
+    inner.style.alignItems = 'center'
+    inner.style.gap = '6px'
+    inner.style.borderRadius = '999px'
+    inner.style.whiteSpace = 'nowrap'
+    inner.style.lineHeight = '1.5'
+    inner.style.textShadow = '0 1px 3px rgba(0,0,0,0.9)'
+    inner.style.transition = 'all 300ms'
+
+    const name = document.createElement('span')
+    name.textContent = lang.native_name
+    name.style.fontWeight = '600'
+
+    const count = document.createElement('span')
+    count.style.borderRadius = '999px'
+    count.style.padding = '0 6px'
+    count.style.fontSize = '11px'
+    count.style.fontWeight = '700'
+    count.style.color = '#0b0d14'
+    count.style.textShadow = 'none'
+
+    inner.append(name, count)
+    root.append(inner)
+    root.addEventListener('click', () => onSelectRef.current(lang.id))
+    paintMarker(root, lang, 0, false, false, false)
+    markers.current.set(lang.id, root)
+    return root
+  }, [])
+
+  // Markers are plain DOM nodes owned by the globe, so repaint them by hand.
+  useEffect(() => {
+    for (const lang of languages) {
+      const el = markers.current.get(lang.id)
+      if (el) {
+        paintMarker(
+          el,
+          lang,
+          points[lang.id] ?? 0,
+          lang.id === selectedId,
+          lang.id === myLanguageId,
+          size.w < 520,
+        )
+      }
+    }
+  }, [languages, points, selectedId, myLanguageId, size])
+
   const arcs = useMemo<Arc[]>(() => {
     const out: Arc[] = []
     for (const p of posts.slice(0, MAX_ARCS)) {
@@ -67,7 +178,7 @@ export function GlobeView({
         startLng: p.lng,
         endLat: lang.hq_lat,
         endLng: lang.hq_lng,
-        color: lang.color,
+        color: freshIds.has(p.id) ? lang.color : faded(lang.color),
         fresh: freshIds.has(p.id),
       })
     }
@@ -83,14 +194,6 @@ export function GlobeView({
     }
     return out
   }, [posts, byId, freshIds])
-
-  const labelled = useMemo(
-    () =>
-      languages.filter(
-        (l) => (points[l.id] ?? 0) > 0 || l.id === myLanguageId || l.id === selectedId,
-      ),
-    [languages, points, myLanguageId, selectedId],
-  )
 
   const onReady = () => {
     const g = globeRef.current
@@ -126,31 +229,18 @@ export function GlobeView({
           bumpImageUrl="/earth-topology.png"
           atmosphereColor="#f5b041"
           atmosphereAltitude={0.16}
-          pointsData={languages}
-          pointLat={(d) => (d as Language).hq_lat}
-          pointLng={(d) => (d as Language).hq_lng}
-          pointColor={(d) => (d as Language).color}
-          pointAltitude={(d) => 0.01 + Math.min(0.5, Math.log2(1 + (points[(d as Language).id] ?? 0)) * 0.06)}
-          pointRadius={(d) => ((d as Language).id === selectedId ? 0.75 : 0.42)}
-          pointLabel={(d) => {
-            const l = d as Language
-            return `<div style="background:#12151f;border:1px solid #232838;border-radius:8px;padding:6px 10px;font-size:12px;color:#f2f4f8"><b>${l.name}</b> · ${l.hq_name}<br/><span style="color:#8b93a7">${points[l.id] ?? 0} points</span></div>`
+          htmlElementsData={languages}
+          htmlLat={(d) => (d as Language).hq_lat}
+          htmlLng={(d) => (d as Language).hq_lng}
+          htmlAltitude={0.012}
+          htmlElement={markerFor}
+          htmlElementVisibilityModifier={(el, visible) => {
+            el.style.opacity = visible ? '1' : '0'
+            el.style.pointerEvents = visible ? 'auto' : 'none'
           }}
-          onPointClick={(d) => onSelect((d as Language).id)}
-          pointsTransitionDuration={600}
-          labelsData={labelled}
-          labelLat={(d) => (d as Language).hq_lat}
-          labelLng={(d) => (d as Language).hq_lng}
-          labelText={(d) => (d as Language).name}
-          labelColor={() => 'rgba(242,244,248,0.9)'}
-          labelSize={0.9}
-          labelDotRadius={0}
-          labelAltitude={(d) => 0.03 + Math.min(0.5, Math.log2(1 + (points[(d as Language).id] ?? 0)) * 0.06)}
-          labelResolution={2}
-          onLabelClick={(d) => onSelect((d as Language).id)}
           arcsData={arcs}
           arcColor={(d: object) => (d as Arc).color}
-          arcStroke={(d: object) => ((d as Arc).fresh ? 0.9 : 0.25)}
+          arcStroke={(d: object) => ((d as Arc).fresh ? 1 : 0.18)}
           arcAltitudeAutoScale={0.4}
           arcDashLength={0.5}
           arcDashGap={0.25}

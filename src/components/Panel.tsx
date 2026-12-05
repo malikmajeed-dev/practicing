@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
 import { photoUrl } from '../lib/supabase'
-import { CATEGORY_EMOJI, CATEGORY_LABEL, type Language, type Post } from '../types'
+import { CATEGORIES, CATEGORY_EMOJI, CATEGORY_LABEL, type Language, type Post } from '../types'
 
 interface Props {
   languages: Language[]
   posts: Post[]
   points: Record<number, number>
   totalPosts: number
+  players: number | null
+  live: number
   selected: Language | null
   myLanguage: Language | null
   loading: boolean
@@ -21,11 +23,25 @@ function formatSpeakers(m: number): string {
   return `${Math.round(m * 1000)}K`
 }
 
+function Stat({ label, value, live }: { label: string; value: string; live?: boolean }) {
+  return (
+    <div className="rounded-lg bg-ink px-2 py-2 text-center">
+      <p className="flex items-center justify-center gap-1.5 text-base font-bold tabular-nums">
+        {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />}
+        {value}
+      </p>
+      <p className="mt-0.5 text-[10px] uppercase tracking-wide text-muted">{label}</p>
+    </div>
+  )
+}
+
 export function Panel({
   languages,
   posts,
   points,
   totalPosts,
+  players,
+  live,
   selected,
   myLanguage,
   loading,
@@ -47,6 +63,11 @@ export function Panel({
     )
     return rows
   }, [languages, points, tab])
+
+  const topValue = Math.max(
+    1e-9,
+    ...ranked.map((r) => (tab === 'top' ? r.pts : r.perMillion)),
+  )
 
   const selectedPosts = useMemo(
     () => (selected ? posts.filter((p) => p.language_id === selected.id) : []),
@@ -76,6 +97,17 @@ export function Panel({
           <p className="mt-3 text-3xl font-bold tabular-nums">
             {pts} <span className="text-sm font-medium text-muted">points</span>
           </p>
+          <ul className="mt-3 grid grid-cols-4 gap-1.5">
+            {CATEGORIES.map((c) => (
+              <li key={c} className="rounded-lg bg-ink px-1 py-1.5 text-center text-xs">
+                <span className="mr-1">{CATEGORY_EMOJI[c]}</span>
+                <span className="font-semibold tabular-nums">
+                  {selectedPosts.filter((p) => p.category === c).length}
+                </span>
+                <span className="block text-[10px] text-muted">{CATEGORY_LABEL[c]}</span>
+              </li>
+            ))}
+          </ul>
         </div>
         <div className="flex-1 overflow-y-auto p-4">
           {selectedPosts.length === 0 ? (
@@ -113,12 +145,15 @@ export function Panel({
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-line p-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">Leaderboard</h2>
-          <p className="text-sm text-muted">
-            <span className="font-semibold tabular-nums text-white">{totalPosts}</span> posts
-          </p>
+        <div className="grid grid-cols-4 gap-1.5">
+          <Stat label="Languages" value={`${ranked.length}/${languages.length}`} />
+          <Stat label="Players" value={players == null ? '–' : String(players)} />
+          <Stat label="Live now" value={String(live)} live />
+          <Stat label="Posts" value={String(totalPosts)} />
         </div>
+        <h2 className="mt-4 text-sm font-semibold uppercase tracking-wider text-muted">
+          Leaderboard
+        </h2>
         <div role="tablist" className="mt-3 grid grid-cols-2 rounded-lg bg-ink p-1 text-xs font-medium">
           <button
             role="tab"
@@ -163,14 +198,22 @@ export function Panel({
               <li key={r.lang.id}>
                 <button
                   onClick={() => onSelect(r.lang.id)}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-white/5"
+                  className="relative flex w-full items-center gap-3 overflow-hidden rounded-lg px-3 py-2.5 text-left hover:bg-white/5"
                 >
-                  <span className="w-5 text-right text-sm tabular-nums text-muted">{i + 1}</span>
                   <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    aria-hidden
+                    className="absolute inset-y-0 left-0 opacity-15 transition-all duration-500"
+                    style={{
+                      background: r.lang.color,
+                      width: `${(100 * (tab === 'top' ? r.pts : r.perMillion)) / topValue}%`,
+                    }}
+                  />
+                  <span className="relative w-5 text-right text-sm tabular-nums text-muted">{i + 1}</span>
+                  <span
+                    className="relative h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ background: r.lang.color }}
                   />
-                  <span className="min-w-0 flex-1">
+                  <span className="relative min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">
                       {r.lang.name}
                       {myLanguage?.id === r.lang.id && (
@@ -183,7 +226,7 @@ export function Panel({
                       {r.lang.native_name} · {r.lang.hq_name}
                     </span>
                   </span>
-                  <span className="text-right">
+                  <span className="relative text-right">
                     <span className="block text-sm font-semibold tabular-nums">
                       {tab === 'top' ? r.pts : r.perMillion.toFixed(r.perMillion < 1 ? 3 : 1)}
                     </span>
