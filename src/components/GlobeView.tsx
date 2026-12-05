@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Globe, { type GlobeMethods } from 'react-globe.gl'
 import {
   BufferGeometry,
@@ -19,7 +19,7 @@ export interface GlobeStyle {
     | { kind: 'hex'; sphere: string; land: string }
   /** Atmosphere glow colour, or null for none. */
   atmosphere: string | null
-  /** One colour for every pin and plane, or null to use each language's colour. */
+  /** One colour for every marker and plane, or null to use each language's colour. */
   mono: string | null
   labelColor: string
   /** How many of the leading languages get a text label. */
@@ -57,8 +57,14 @@ interface Flight {
 }
 
 const FLIGHT_MS = 3400
-const STAR_PATH =
-  'M12 0C12.8 7.5 16.500 11.200 24 12c-7.500.800-11.200 4.500-12 12-.800-7.500-4.500-11.200-12-12 7.500-.800 11.200-4.500 12-12z'
+function withAlpha(color: string, alpha: number): string {
+  if (color.startsWith('hsl(')) return color.replace('hsl(', 'hsla(').replace(')', `, ${alpha})`)
+  if (/^#[0-9a-f]{6}$/i.test(color)) {
+    const n = parseInt(color.slice(1), 16)
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+  }
+  return color
+}
 
 let countriesCache: Promise<Feature[]> | null = null
 function loadCountries(): Promise<Feature[]> {
@@ -87,50 +93,6 @@ function paperPlaneGeometry(): BufferGeometry {
   return g
 }
 
-/**
- * Languages with points are a small twinkling star that grows a little with
- * their score; the rest stay as a faint dot so the globe is not buried.
- */
-function paintStar(
-  root: HTMLElement,
-  color: string,
-  pts: number,
-  selected: boolean,
-  mine: boolean,
-  seed: number,
-  name: string | null,
-  nameColor: string,
-) {
-  const inner = root.firstElementChild as HTMLElement
-  const tag = root.lastElementChild as HTMLElement
-  const darkText = /^#[01]/.test(nameColor)
-  tag.textContent = name ?? ''
-  tag.style.display = name ? 'block' : 'none'
-  tag.style.color = nameColor
-  tag.style.fontWeight = selected || mine ? '700' : '500'
-  tag.style.textShadow = darkText
-    ? '0 0 3px rgba(255,255,255,.95), 0 0 6px rgba(255,255,255,.8)'
-    : '0 0 3px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.8)'
-  const active = pts > 0 || selected || mine
-  if (active) {
-    const size = Math.round(Math.min(22, 11 + Math.log2(1 + pts) * 2.2) * (selected ? 1.5 : 1))
-    inner.style.width = `${size}px`
-    inner.style.height = `${size}px`
-    inner.style.animation = `boli-twinkle ${2.4 + (seed % 5) * 0.5}s ease-in-out ${(seed % 7) * -0.4}s infinite`
-    inner.innerHTML =
-      `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="display:block;overflow:visible;filter:drop-shadow(0 0 ${selected || mine ? 5 : 3}px ${color})">` +
-      `<path d="${STAR_PATH}" fill="${color}"/>` +
-      (selected || mine ? `<circle cx="12" cy="12" r="2.6" fill="#ffffff"/>` : '') +
-      `</svg>`
-  } else {
-    inner.style.width = '4px'
-    inner.style.height = '4px'
-    inner.style.animation = 'none'
-    inner.innerHTML = `<span style="display:block;width:4px;height:4px;border-radius:50%;background:${color};opacity:.55"></span>`
-  }
-  root.style.zIndex = selected ? '3' : active ? '2' : '1'
-}
-
 export function GlobeView({
   style,
   languages,
@@ -143,17 +105,6 @@ export function GlobeView({
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const globeRef = useRef<GlobeMethods | undefined>(undefined)
-  const pins = useRef(new Map<number, HTMLElement>())
-  const onSelectRef = useRef(onSelect)
-  // The globe creates stars after React has rendered, so keep the latest values to paint new ones.
-  const latest = useRef({
-    points,
-    selectedId,
-    myLanguageId,
-    mono: style.mono,
-    named: new Set<number>(),
-    labelColor: style.labelColor,
-  })
   const flights = useRef<Flight[]>([])
   const flown = useRef(new Set<string>())
   const planeLayer = useRef<Group | null>(null)
@@ -161,10 +112,6 @@ export function GlobeView({
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [countries, setCountries] = useState<Feature[]>([])
   const isHex = style.surface.kind === 'hex'
-
-  useEffect(() => {
-    onSelectRef.current = onSelect
-  }, [onSelect])
 
   useEffect(() => {
     const el = wrapRef.current
@@ -197,42 +144,6 @@ export function GlobeView({
 
   const byId = useMemo(() => new Map(languages.map((l) => [l.id, l])), [languages])
 
-  const pinFor = useCallback((d: object) => {
-    const lang = d as Language
-    const existing = pins.current.get(lang.id)
-    if (existing) return existing
-    const root = document.createElement('div')
-    root.style.cursor = 'pointer'
-    root.style.pointerEvents = 'auto'
-    root.style.transition = 'opacity 200ms'
-    root.setAttribute('role', 'button')
-    root.setAttribute('aria-label', `${lang.name}, headquarters ${lang.hq_name}`)
-    const tag = document.createElement('span')
-    tag.style.position = 'absolute'
-    tag.style.left = '100%'
-    tag.style.top = '50%'
-    tag.style.transform = 'translateY(-50%)'
-    tag.style.marginLeft = '3px'
-    tag.style.whiteSpace = 'nowrap'
-    tag.style.font = '11px/1 Inter, system-ui, sans-serif'
-    root.style.position = 'relative'
-    root.append(document.createElement('div'), tag)
-    root.addEventListener('click', () => onSelectRef.current(lang.id))
-    const now = latest.current
-    paintStar(
-      root,
-      now.mono ?? lang.color,
-      now.points[lang.id] ?? 0,
-      lang.id === now.selectedId,
-      lang.id === now.myLanguageId,
-      lang.id,
-      now.named.has(lang.id) ? lang.name : null,
-      now.labelColor,
-    )
-    pins.current.set(lang.id, root)
-    return root
-  }, [])
-
   // Name only the leaders, plus the visitor's language and the selected one.
   const named = useMemo(() => {
     const limit = size.w < 520 ? 5 : style.labels
@@ -247,34 +158,6 @@ export function GlobeView({
     if (selectedId != null) ids.add(selectedId)
     return ids
   }, [languages, points, myLanguageId, selectedId, style.labels, size.w])
-
-  // Stars are plain DOM nodes owned by the globe, so repaint them by hand.
-  useEffect(() => {
-    latest.current = {
-      points,
-      selectedId,
-      myLanguageId,
-      mono: style.mono,
-      named,
-      labelColor: style.labelColor,
-    }
-    for (const lang of languages) {
-      const el = pins.current.get(lang.id)
-      if (!el) continue
-      const pts = points[lang.id] ?? 0
-      paintStar(
-        el,
-        style.mono ?? lang.color,
-        pts,
-        lang.id === selectedId,
-        lang.id === myLanguageId,
-        lang.id,
-        named.has(lang.id) ? lang.name : null,
-        style.labelColor,
-      )
-      el.title = `${lang.name} · ${lang.hq_name} · ${pts} ${pts === 1 ? 'point' : 'points'}`
-    }
-  }, [languages, points, selectedId, myLanguageId, style.mono, style.labelColor, named, size])
 
   // Paper planes: one per new post, flying from the poster to the headquarters.
   useEffect(() => {
@@ -419,15 +302,31 @@ export function GlobeView({
           hexPolygonMargin={0.45}
           hexPolygonUseDots
           hexPolygonColor={() => (style.surface.kind === 'hex' ? style.surface.land : '#000')}
-          htmlElementsData={languages}
-          htmlLat={(d) => (d as Language).hq_lat}
-          htmlLng={(d) => (d as Language).hq_lng}
-          htmlAltitude={0.005}
-          htmlElement={pinFor}
-          htmlElementVisibilityModifier={(el, visible) => {
-            el.style.opacity = visible ? '1' : '0'
-            el.style.pointerEvents = visible ? 'auto' : 'none'
+          labelsData={languages}
+          labelLat={(d) => (d as Language).hq_lat}
+          labelLng={(d) => (d as Language).hq_lng}
+          labelText={(d) => (named.has((d as Language).id) ? (d as Language).name : '')}
+          labelColor={(d) => {
+            const l = d as Language
+            if (named.has(l.id)) return style.labelColor
+            const base = style.mono ?? l.color
+            return (points[l.id] ?? 0) > 0 ? base : withAlpha(base, 0.45)
           }}
+          labelSize={(d) => ((d as Language).id === selectedId ? 1.9 : 1.35)}
+          labelDotRadius={(d) => {
+            const pts = points[(d as Language).id] ?? 0
+            return pts > 0 ? 0.5 + Math.min(0.7, Math.log2(1 + pts) * 0.13) : 0.2
+          }}
+          labelAltitude={isHex ? 0.02 : 0.01}
+          labelResolution={2}
+          labelIncludeDot
+          labelLabel={(d) => {
+            const l = d as Language
+            const pts = points[l.id] ?? 0
+            return `<div style="background:#111;border-radius:4px;padding:5px 9px;font:12px system-ui;color:#fff"><b>${l.name}</b> · ${l.hq_name} · ${pts} ${pts === 1 ? 'point' : 'points'}</div>`
+          }}
+          onLabelClick={(d) => onSelect((d as Language).id)}
+          labelsTransitionDuration={400}
           ringsData={rings}
           ringColor={(d: object) => () => (d as Ring).color}
           ringMaxRadius={5}
