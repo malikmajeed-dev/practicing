@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, Send, X } from 'lucide-react'
+import { regionName } from '../lib/geo'
 import { aliasOf } from '../lib/format'
 import type { Connection } from '../types'
 import type { Boli } from '../useBoli'
@@ -13,8 +14,7 @@ interface Props {
 /** People online, connection requests and one-to-one chats. */
 export function PeoplePanel({ b, chat }: Props) {
   const me = b.userId
-  const countryName = (code: string | null) =>
-    code ? (b.countries.find((c) => c.code === code)?.name ?? code) : null
+  const countryName = (code: string | null) => regionName(code, b.countries)
 
   const describe = (userId: string) => {
     const peer = chat.peers[userId] ?? b.people.find((p) => p.userId === userId)

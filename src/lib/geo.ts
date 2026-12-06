@@ -117,3 +117,17 @@ export function guessCountry(): string | null {
   const region = /-([A-Z]{2})$/.exec(navigator.language ?? '')?.[1]
   return region ?? null
 }
+
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
+
+/** A readable name for a country code, including places too small to have a border here. */
+export function regionName(code: string | null, countries: Country[]): string | null {
+  if (!code) return null
+  const known = countries.find((c) => c.code === code)
+  if (known) return known.name
+  try {
+    return regionNames.of(code) ?? code
+  } catch {
+    return code
+  }
+}

@@ -6,7 +6,7 @@ import { supabase } from './lib/supabase'
 import type { Category, Language, Person, Post } from './types'
 
 export const POST_COLUMNS =
-  'id,user_id,language_id,category,lat,lng,photo_path,photo_url,photo_source,label,photo_visible,country,created_at'
+  'id,user_id,language_id,category,lat,lng,photo_path,photo_url,photo_source,audio_path,demo_player,label,photo_visible,country,created_at'
 const FRESH_MS = 7000
 // One presence key per tab, so a remounted effect never counts the tab twice.
 const PRESENCE_KEY = crypto.randomUUID()

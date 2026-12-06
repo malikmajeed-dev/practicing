@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { CategoryIcon } from './icons'
+import { clipExtension, VoiceRecorder } from './VoiceRecorder'
 import { COUNTRIES } from '../lib/countries'
 import { locate, resizeToJpeg } from '../lib/image'
 import { supabase } from '../lib/supabase'
@@ -27,6 +28,7 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
   const firstFree = CATEGORIES.find((c) => !used.has(c)) ?? null
   const [category, setCategory] = useState<Category | null>(firstFree)
   const [file, setFile] = useState<File | null>(null)
+  const [clip, setClip] = useState<Blob | null>(null)
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null)
   const [locating, setLocating] = useState(true)
   const [country, setCountry] = useState('')
@@ -57,12 +59,42 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
 
   const place = coords ?? COUNTRIES.find((c) => c.name === country) ?? null
   const allUsed = firstFree === null
-  const canSend = !!category && !!file && !!place && stage === 'form'
+  const isVoice = category === 'voice'
+  const canSend = !!category && !!(isVoice ? clip : file) && !!place && stage === 'form'
 
   const send = async () => {
-    if (!category || !file || !place) return
+    if (!category || !place) return
     setStage('sending')
     setError(null)
+
+    if (category === 'voice') {
+      if (!clip) return
+      setStatus('Uploading…')
+      const type = clip.type.split(';')[0] || 'audio/webm'
+      const path = `${userId}/${crypto.randomUUID()}.${clipExtension(type)}`
+      const up = await supabase.storage.from('voices').upload(path, clip, { contentType: type })
+      if (up.error) {
+        setError('Could not upload the recording. Try again.')
+        setStage('form')
+        return
+      }
+      const saved = await supabase.rpc('submit_voice', {
+        p_lat: place.lat,
+        p_lng: place.lng,
+        p_audio_path: path,
+      })
+      if (saved.error || !saved.data) {
+        setError(saved.error?.message ?? 'Could not save your clip. Try again.')
+        setStage('form')
+        return
+      }
+      const post = saved.data as Post
+      setResult({ post, note: `Your voice is on the map for ${language.name}.` })
+      setStage('done')
+      onPosted(post)
+      return
+    }
+    if (!file) return
     let photoPath: string | null = null
     let uploadFailed = false
     try {
@@ -132,7 +164,7 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
               Post for <span style={{ color: language.color }}>{language.name}</span>
             </h2>
             <p className="mt-1 text-sm text-muted">
-              One photo per category. Each post is one point.
+              Four photos and one voice clip. Each post is one point.
             </p>
           </div>
           <button
@@ -160,12 +192,12 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
           </div>
         ) : allUsed ? (
           <p className="mt-6 rounded-lg border border-line p-4 text-sm text-muted">
-            You have posted in all four categories. Share the link so more{' '}
+            You have posted in every category. Share the link so more{' '}
             {language.name} speakers join.
           </p>
         ) : (
           <>
-            <div className="mt-5 grid grid-cols-4 gap-2">
+            <div className="mt-5 grid grid-cols-5 gap-1.5">
               {CATEGORIES.map((c) => {
                 const taken = used.has(c)
                 return (
@@ -189,28 +221,34 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
               })}
             </div>
 
-            <input
-              ref={inputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null)
-                setError(null)
-              }}
-            />
-            <button
-              onClick={() => inputRef.current?.click()}
-              disabled={stage !== 'form'}
-              className="mt-4 flex h-44 w-full items-center justify-center overflow-hidden rounded-xl border border-dashed border-line bg-ink text-sm text-muted hover:border-saffron"
-            >
-              {preview ? (
-                <img src={preview} alt="Your photo" className="h-full w-full object-cover" />
-              ) : (
-                <span>Tap to take or choose a photo</span>
-              )}
-            </button>
+            {isVoice ? (
+              <VoiceRecorder disabled={stage !== 'form'} onChange={setClip} />
+            ) : (
+              <>
+                <input
+                  ref={inputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    setFile(e.target.files?.[0] ?? null)
+                    setError(null)
+                  }}
+                />
+                <button
+                  onClick={() => inputRef.current?.click()}
+                  disabled={stage !== 'form'}
+                  className="mt-4 flex h-44 w-full items-center justify-center overflow-hidden rounded-xl border border-dashed border-line bg-ink text-sm text-muted hover:border-saffron"
+                >
+                  {preview ? (
+                    <img src={preview} alt="Your photo" className="h-full w-full object-cover" />
+                  ) : (
+                    <span>Tap to take or choose a photo</span>
+                  )}
+                </button>
+              </>
+            )}
 
             <div className="mt-4 text-sm">
               {locating ? (

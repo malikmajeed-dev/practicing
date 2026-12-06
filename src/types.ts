@@ -1,4 +1,4 @@
-export const CATEGORIES = ['food', 'dress', 'book', 'instrument'] as const
+export const CATEGORIES = ['food', 'dress', 'book', 'instrument', 'voice'] as const
 export type Category = (typeof CATEGORIES)[number]
 
 export const CATEGORY_LABEL: Record<Category, string> = {
@@ -6,6 +6,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   dress: 'Dress',
   book: 'Book',
   instrument: 'Instrument',
+  voice: 'Voice',
 }
 
 export interface Language {
@@ -32,6 +33,10 @@ export interface Post {
   /** An outside photo, used by test rows. */
   photo_url: string | null
   photo_source: string | null
+  /** A recorded clip, for the voice category. */
+  audio_path: string | null
+  /** Numbers the invented players behind test rows. */
+  demo_player: number | null
   label: string | null
   photo_visible: boolean
   country: string | null

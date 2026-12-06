@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import Globe, { type GlobeMethods } from 'react-globe.gl'
 import {
   BufferGeometry,
@@ -22,7 +22,16 @@ interface Props {
   /** The country being filtered to, with its languages. */
   country: Country | null
   countryLangIds: Set<number> | null
+  /** Places the selected language was posted from. */
+  spots: Spot[]
   onSelect: (id: number) => void
+}
+
+export interface Spot {
+  lat: number
+  lng: number
+  count: number
+  color: string
 }
 
 interface Ring {
@@ -80,6 +89,7 @@ export function GlobeView({
   myLanguageId,
   country,
   countryLangIds,
+  spots,
   onSelect,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -131,7 +141,7 @@ export function GlobeView({
     return ids
   }, [languages, points, myLanguageId, focus, size.w])
 
-  // Paper planes: one per new post, flying from the poster to the headquarters.
+  // Paper planes: one per new post, flying from the poster to the language's origin.
   useEffect(() => {
     if (!ready) return
     const globe = globeRef.current
@@ -250,7 +260,8 @@ export function GlobeView({
     const lang = selectedId != null ? byId.get(selectedId) : null
     if (lang) {
       g.controls().autoRotate = false
-      g.pointOfView({ lat: lang.hq_lat, lng: lang.hq_lng, altitude: 1.6 }, 900)
+      // Stay wide enough to see where around the world it was posted from.
+      g.pointOfView({ lat: lang.hq_lat, lng: lang.hq_lng, altitude: 2 }, 900)
     } else if (country) {
       g.controls().autoRotate = false
       const altitude = Math.min(2, Math.max(0.7, country.span / 24))
@@ -259,12 +270,18 @@ export function GlobeView({
   }, [selectedId, country, byId, ready])
 
   const borders = useMemo(() => (country ? [country.feature] : []), [country])
+  // In a country view the names move off the map into callouts with leader lines.
+  const callouts = country != null && selectedId == null
+  const calloutLangs = useMemo(
+    () => (callouts && countryLangIds ? languages.filter((l) => countryLangIds.has(l.id)) : []),
+    [callouts, countryLangIds, languages],
+  )
   const countryAltitude = country ? Math.min(2, Math.max(0.7, country.span / 24)) : null
   // Marks are sized in map units, so shrink them when the camera moves in close.
-  const zoom = selectedId != null ? 0.8 : countryAltitude ? Math.max(0.3, countryAltitude / 2.2) : 1
+  const zoom = selectedId != null ? 0.9 : countryAltitude ? Math.max(0.3, countryAltitude / 2.2) : 1
 
   return (
-    <div ref={wrapRef} className="h-full w-full">
+    <div ref={wrapRef} className="relative h-full w-full">
       {size.w > 0 && size.h > 0 && (
         <Globe
           ref={globeRef}
@@ -285,10 +302,10 @@ export function GlobeView({
           labelsData={languages}
           labelLat={(d) => (d as Language).hq_lat}
           labelLng={(d) => (d as Language).hq_lng}
-          labelText={(d) => (named.has((d as Language).id) ? (d as Language).name : '')}
+          labelText={(d) => (!callouts && named.has((d as Language).id) ? (d as Language).name : '')}
           labelColor={(d) => {
             const l = d as Language
-            if (focus) return focus.has(l.id) ? BRIGHT : withAlpha(l.color, 0.16)
+            if (focus) return focus.has(l.id) ? (callouts ? l.color : BRIGHT) : withAlpha(l.color, 0.16)
             if (named.has(l.id)) return LABEL_COLOR
             return (points[l.id] ?? 0) > 0 ? l.color : withAlpha(l.color, 0.45)
           }}
@@ -302,6 +319,7 @@ export function GlobeView({
             const pts = points[id] ?? 0
             const base = pts > 0 ? 0.5 + Math.min(0.7, Math.log2(1 + pts) * 0.13) : 0.2
             if (!focus) return base
+            if (callouts) return (focus.has(id) ? 0.9 : 0.4) * zoom
             return (focus.has(id) ? Math.max(0.6, base) * 1.25 : base * 0.6) * zoom
           }}
           labelAltitude={0.012}
@@ -314,6 +332,17 @@ export function GlobeView({
           }}
           onLabelClick={(d) => onSelect((d as Language).id)}
           labelsTransitionDuration={300}
+          pointsData={spots}
+          pointLat={(d) => (d as Spot).lat}
+          pointLng={(d) => (d as Spot).lng}
+          pointColor={(d) => (d as Spot).color}
+          pointAltitude={0.004}
+          pointRadius={(d) => 0.45 + Math.min(0.5, (d as Spot).count * 0.08)}
+          pointsMerge={false}
+          pointLabel={(d) => {
+            const n = (d as Spot).count
+            return `<div style="background:#111;border-radius:4px;padding:5px 9px;font:12px system-ui;color:#fff">${n} ${n === 1 ? 'post' : 'posts'} from here</div>`
+          }}
           ringsData={rings}
           ringColor={(d: object) => () => (d as Ring).color}
           ringMaxRadius={5}
@@ -321,6 +350,147 @@ export function GlobeView({
           ringRepeatPeriod={900}
         />
       )}
+      {ready && calloutLangs.length > 0 && (
+        <Callouts
+          globe={globeRef}
+          languages={calloutLangs}
+          points={points}
+          width={size.w}
+          height={size.h}
+          onSelect={onSelect}
+        />
+      )}
+    </div>
+  )
+}
+
+interface Callout {
+  id: number
+  name: string
+  color: string
+  pts: number
+  side: 'left' | 'right'
+  /** The dot on the map. */
+  x: number
+  y: number
+  /** Where the name sits. */
+  lx: number
+  ly: number
+}
+
+const GAP = 26
+
+/** Names set out in two tidy columns beside the country, each joined to its dot by a line. */
+function Callouts({
+  globe,
+  languages,
+  points,
+  width,
+  height,
+  onSelect,
+}: {
+  globe: RefObject<GlobeMethods | undefined>
+  languages: Language[]
+  points: Record<number, number>
+  width: number
+  height: number
+  onSelect: (id: number) => void
+}) {
+  const [list, setList] = useState<Callout[]>([])
+  const last = useRef('')
+
+  useEffect(() => {
+    let raf = 0
+    const tick = () => {
+      raf = requestAnimationFrame(tick)
+      const g = globe.current
+      if (!g) return
+      const cam = g.camera().position
+      const r = g.getGlobeRadius()
+      const seen: { l: Language; x: number; y: number }[] = []
+      for (const l of languages) {
+        // Skip dots on the far side of the globe or outside the view.
+        const p = g.getCoords(l.hq_lat, l.hq_lng, 0)
+        if (p.x * cam.x + p.y * cam.y + p.z * cam.z < r * r * 1.05) continue
+        const s = g.getScreenCoords(l.hq_lat, l.hq_lng, 0.012)
+        if (s.x < 0 || s.x > width || s.y < 70 || s.y > height) continue
+        seen.push({ l, x: s.x, y: s.y })
+      }
+      // On wide screens the contributors list sits on the left, so keep names clear of it.
+      const leftMin = width >= 680 ? 372 : 120
+      const next: Callout[] = []
+      if (seen.length > 0) {
+        const cx = seen.reduce((a, b) => a + b.x, 0) / seen.length
+        for (const side of ['left', 'right'] as const) {
+          const col = seen.filter((s) => (side === 'left' ? s.x < cx : s.x >= cx)).sort((a, b) => a.y - b.y)
+          if (col.length === 0) continue
+          const edge =
+            side === 'left'
+              ? Math.max(leftMin, Math.min(...col.map((c) => c.x)) - 70)
+              : Math.min(width - 120, Math.max(...col.map((c) => c.x)) + 70)
+          const mid = col.reduce((a, b) => a + b.y, 0) / col.length
+          const span = (col.length - 1) * GAP
+          const top = Math.max(96, Math.min(height - 40 - span, mid - span / 2))
+          col.forEach((c, i) => {
+            next.push({
+              id: c.l.id,
+              name: c.l.name,
+              color: c.l.color,
+              pts: points[c.l.id] ?? 0,
+              side,
+              x: Math.round(c.x),
+              y: Math.round(c.y),
+              lx: Math.round(edge),
+              ly: Math.round(top + i * GAP),
+            })
+          })
+        }
+      }
+      const key = next.map((c) => `${c.id}:${c.x}:${c.y}:${c.lx}:${c.ly}`).join('|')
+      if (key !== last.current) {
+        last.current = key
+        setList(next)
+      }
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [globe, languages, points, width, height])
+
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      <svg width={width} height={height} className="absolute inset-0">
+        {list.map((c) => {
+          const elbow = c.side === 'left' ? c.lx + 22 : c.lx - 22
+          const end = c.side === 'left' ? c.lx + 6 : c.lx - 6
+          return (
+            <g key={c.id}>
+              <polyline
+                points={`${c.x},${c.y} ${elbow},${c.ly} ${end},${c.ly}`}
+                fill="none"
+                stroke="rgba(242,244,248,0.45)"
+                strokeWidth={1}
+              />
+              <circle cx={c.x} cy={c.y} r={2} fill="#fff" />
+            </g>
+          )
+        })}
+      </svg>
+      {list.map((c) => (
+        <button
+          key={c.id}
+          onClick={() => onSelect(c.id)}
+          style={
+            c.side === 'left'
+              ? { right: width - c.lx, top: c.ly - 11 }
+              : { left: c.lx, top: c.ly - 11 }
+          }
+          className="pointer-events-auto absolute flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded bg-ink/75 px-2 text-xs font-medium hover:bg-panel"
+        >
+          <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
+          {c.name}
+          <span className="tabular-nums text-muted">{c.pts}</span>
+        </button>
+      ))}
     </div>
   )
 }

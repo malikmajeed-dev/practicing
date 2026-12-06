@@ -1,4 +1,4 @@
-import { BookOpen, Guitar, Shirt, Utensils, type LucideIcon } from 'lucide-react'
+import { BookOpen, Guitar, Mic, Shirt, Utensils, type LucideIcon } from 'lucide-react'
 import type { Category } from '../types'
 
 const ICON: Record<Category, LucideIcon> = {
@@ -6,6 +6,7 @@ const ICON: Record<Category, LucideIcon> = {
   dress: Shirt,
   book: BookOpen,
   instrument: Guitar,
+  voice: Mic,
 }
 
 export function CategoryIcon({ category, size = 20 }: { category: Category; size?: number }) {

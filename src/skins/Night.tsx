@@ -1,17 +1,34 @@
+import { useMemo } from 'react'
 import { Users, X } from 'lucide-react'
-import { GlobeView } from '../components/GlobeView'
+import { Contributors } from '../components/Contributors'
+import { GlobeView, type Spot } from '../components/GlobeView'
 import { QrCaption, QrCode } from '../components/QrCard'
 import { SearchBox } from '../components/SearchBox'
 import { compact, timeAgo } from '../lib/format'
 import { CATEGORY_LABEL } from '../types'
 import type { Boli } from '../useBoli'
+import type { Chat } from '../useChat'
 import { useNow, useShare } from './shared'
 
 const show = (n: number | null) => (n == null ? '–' : compact(n))
 
 /** The dark photo globe with the board beside it. */
-export function Night({ b, chatBadge }: { b: Boli; chatBadge: number }) {
+export function Night({ b, chat }: { b: Boli; chat: Chat }) {
   const now = useNow()
+  const chatBadge = chat.badge
+  // Everywhere the selected language was posted from, one mark per place.
+  const spots = useMemo<Spot[]>(() => {
+    if (!b.selected) return []
+    const places = new Map<string, Spot>()
+    for (const p of b.posts) {
+      if (p.language_id !== b.selected.id) continue
+      const key = `${p.lat},${p.lng}`
+      const spot = places.get(key)
+      if (spot) spot.count += 1
+      else places.set(key, { lat: p.lat, lng: p.lng, count: 1, color: b.selected.color })
+    }
+    return [...places.values()]
+  }, [b.posts, b.selected])
   const { share, copied } = useShare()
   const stats = [
     { label: 'Languages', value: b.stats.languages },
@@ -46,8 +63,10 @@ export function Night({ b, chatBadge }: { b: Boli; chatBadge: number }) {
           myLanguageId={b.myLanguageId}
           country={b.country}
           countryLangIds={b.countryLangIds}
+          spots={spots}
           onSelect={b.select}
         />
+        <Contributors b={b} chat={chat} now={now} />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden items-end justify-between p-7 md:flex">
           <div className="pointer-events-auto flex items-end gap-3">
             <QrCode size={104} className="rounded-sm" />

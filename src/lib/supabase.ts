@@ -9,6 +9,10 @@ if (!url || !key) {
 
 export const supabase = createClient(url, key)
 
+export function voiceUrl(path: string): string {
+  return supabase.storage.from('voices').getPublicUrl(path).data.publicUrl
+}
+
 export function photoUrl(path: string): string {
   return supabase.storage.from('photos').getPublicUrl(path).data.publicUrl
 }

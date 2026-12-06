@@ -12,7 +12,7 @@ export default function App() {
 
   return (
     <div className="relative h-full">
-      <Night b={b} chatBadge={chat.badge} />
+      <Night b={b} chat={chat} />
 
       {b.loadError && (
         <p role="alert" className="absolute inset-x-4 top-4 z-20 bg-red-600 p-3 text-center text-sm text-white">

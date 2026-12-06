@@ -1,7 +1,8 @@
 import { ArrowLeft } from 'lucide-react'
 import { CategoryIcon } from '../components/icons'
+import { PlayButton } from '../components/PlayButton'
 import { compact } from '../lib/format'
-import { photoUrl } from '../lib/supabase'
+import { photoUrl, voiceUrl } from '../lib/supabase'
 import { CATEGORIES, CATEGORY_LABEL, type Post } from '../types'
 import type { Boli } from '../useBoli'
 
@@ -15,8 +16,9 @@ export function LanguageSheet({ b }: { b: Boli }) {
   const lang = b.selected
   if (!lang) return null
   const all = b.posts.filter((p) => p.language_id === lang.id)
-  // Posts with a photo first.
-  const posts = [...all.filter((p) => photoOf(p)), ...all.filter((p) => !photoOf(p))]
+  // Voice clips and photos first.
+  const rich = (p: Post) => !!p.audio_path || !!photoOf(p)
+  const posts = [...all.filter(rich), ...all.filter((p) => !rich(p))]
   const rank = b.ranked.find((r) => r.lang.id === lang.id)?.rank
   const speakers = compact(lang.speakers_millions * 1_000_000)
   const places = lang.countries
@@ -48,7 +50,7 @@ export function LanguageSheet({ b }: { b: Boli }) {
             <dd className="font-semibold tabular-nums">{speakers}</dd>
           </div>
         </dl>
-        <p className="mt-3 text-xs text-muted">Headquarters: {lang.hq_name}</p>
+        <p className="mt-3 text-xs text-muted">Origin: {lang.hq_name}</p>
         {places.length > 0 && (
           <ul className="mt-2 flex flex-wrap gap-1.5">
             {places.slice(0, 8).map((c) => (
@@ -86,7 +88,11 @@ export function LanguageSheet({ b }: { b: Boli }) {
               const caption = p.label ?? CATEGORY_LABEL[p.category]
               return (
                 <li key={p.id} className="overflow-hidden rounded-md border border-line">
-                  {src ? (
+                  {p.audio_path ? (
+                    <div className="flex aspect-square w-full items-center justify-center bg-ink">
+                      <PlayButton src={voiceUrl(p.audio_path)} label={`a ${lang.name} voice clip`} />
+                    </div>
+                  ) : src ? (
                     <img src={src} alt={caption} loading="lazy" className="aspect-square w-full object-cover" />
                   ) : (
                     <div className="flex aspect-square w-full items-center justify-center bg-ink text-muted">
