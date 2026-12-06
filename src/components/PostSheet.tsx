@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import { CategoryIcon } from './icons'
 import { COUNTRIES } from '../lib/countries'
 import { locate, resizeToJpeg } from '../lib/image'
 import { supabase } from '../lib/supabase'
 import {
   CATEGORIES,
-  CATEGORY_EMOJI,
   CATEGORY_LABEL,
   type Category,
   type Language,
@@ -137,15 +138,17 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
           <button
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg px-2 py-1 text-muted hover:bg-fg/5 hover:text-fg"
+            className="rounded-lg p-1 text-muted hover:bg-fg/5 hover:text-fg"
           >
-            ✕
+            <X size={18} />
           </button>
         </div>
 
         {stage === 'done' && result ? (
           <div className="mt-6 text-center">
-            <div className="text-4xl">{CATEGORY_EMOJI[result.post.category]}</div>
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-saffron/15 text-saffron">
+              <CategoryIcon category={result.post.category} size={26} />
+            </div>
             <p className="mt-3 text-base font-semibold">+1 for {language.name}</p>
             <p className="mt-1 text-sm text-muted">{result.note}</p>
             <button
@@ -177,7 +180,9 @@ export function PostSheet({ userId, language, used, onPosted, onClose }: Props) 
                         : 'border-line text-muted hover:text-fg'
                     } disabled:opacity-35`}
                   >
-                    <div className="text-xl">{CATEGORY_EMOJI[c]}</div>
+                    <div className="flex justify-center">
+                      <CategoryIcon category={c} size={22} />
+                    </div>
                     <div className="mt-1">{taken ? 'Done' : CATEGORY_LABEL[c]}</div>
                   </button>
                 )

@@ -8,13 +8,6 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   instrument: 'Instrument',
 }
 
-export const CATEGORY_EMOJI: Record<Category, string> = {
-  food: '🍲',
-  dress: '🧣',
-  book: '📖',
-  instrument: '🪕',
-}
-
 export interface Language {
   id: number
   name: string
@@ -24,18 +17,24 @@ export interface Language {
   hq_lng: number
   speakers_millions: number
   color: string
+  /** ISO country codes where the language is spoken. */
+  countries: string[]
 }
 
 export interface Post {
   id: string
-  user_id: string
+  user_id: string | null
   language_id: number
   category: Category
   lat: number
   lng: number
   photo_path: string | null
+  /** An outside photo, used by test rows. */
+  photo_url: string | null
+  photo_source: string | null
   label: string | null
   photo_visible: boolean
+  country: string | null
   created_at: string
 }
 
@@ -43,4 +42,27 @@ export interface SubmitResult {
   post?: Post
   error?: string
   verified?: boolean
+}
+
+/** Someone with the site open right now. */
+export interface Person {
+  userId: string
+  languageId: number
+  country: string | null
+}
+
+export interface Connection {
+  id: string
+  requester: string
+  addressee: string
+  status: 'pending' | 'accepted' | 'declined'
+  created_at: string
+}
+
+export interface Message {
+  id: number
+  connection_id: string
+  sender: string
+  body: string
+  created_at: string
 }

@@ -15,3 +15,8 @@ export function timeAgo(iso: string, now: number): string {
   if (s < 86400) return `${Math.round(s / 3600)}h`
   return `${Math.round(s / 86400)}d`
 }
+
+/** Shown instead of a name: everyone stays anonymous. */
+export function aliasOf(userId: string): string {
+  return `Anonymous #${userId.slice(0, 4).toUpperCase()}`
+}

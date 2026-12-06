@@ -3,12 +3,7 @@
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-urdu: 'Noto Nastaliq Urdu', serif;
-  --font-serif: 'Fraunces', Georgia, serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --font-poster: 'Archivo', 'Arial Black', sans-serif;
-  --font-day: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
 
-  /* Semantic colours. Each design overrides these below. */
   --color-ink: #0b0d14;
   --color-panel: #12151f;
   --color-line: #232838;
@@ -16,94 +11,6 @@
   --color-saffron: #f5b041;
   --color-fg: #f2f4f8;
   --color-onaccent: #0b0d14;
-
-  --animate-ticker: ticker 60s linear infinite;
-  --animate-flash: flash 1.4s ease-out;
-
-  @keyframes ticker {
-    from {
-      transform: translateX(0);
-    }
-    to {
-      transform: translateX(-50%);
-    }
-  }
-  @keyframes flash {
-    from {
-      background-color: var(--color-saffron);
-      color: var(--color-onaccent);
-    }
-  }
-}
-
-/* 1. Night: the dark photo globe. */
-[data-skin='night'] {
-  --color-ink: #0b0d14;
-  --color-panel: #12151f;
-  --color-line: #232838;
-  --color-muted: #8b93a7;
-  --color-saffron: #f5b041;
-  --color-fg: #f2f4f8;
-  --color-onaccent: #0b0d14;
-}
-
-/* 2. Atlas: a printed gazette on paper. */
-[data-skin='atlas'] {
-  --color-ink: #f3eee3;
-  --color-panel: #faf7f0;
-  --color-line: #1b1a17;
-  --color-muted: #6b665c;
-  --color-saffron: #b3261e;
-  --color-fg: #1b1a17;
-  --color-onaccent: #faf7f0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-xl: 0;
-  --radius-2xl: 0;
-}
-
-/* 3. Board: a station departures board. */
-[data-skin='board'] {
-  --color-ink: #070707;
-  --color-panel: #111111;
-  --color-line: #2c2c2c;
-  --color-muted: #8a7a3a;
-  --color-saffron: #ffc914;
-  --color-fg: #ffc914;
-  --color-onaccent: #070707;
-  --radius-md: 0;
-  --radius-lg: 2px;
-  --radius-xl: 2px;
-  --radius-2xl: 2px;
-}
-
-/* 4. Poster: thick rules, flat colour, loud type. */
-[data-skin='poster'] {
-  --color-ink: #f4f1ea;
-  --color-panel: #ffffff;
-  --color-line: #111111;
-  --color-muted: #55524b;
-  --color-saffron: #ff4f1f;
-  --color-fg: #111111;
-  --color-onaccent: #ffffff;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-xl: 0;
-  --radius-2xl: 0;
-}
-
-/* 5. Daylight: quiet, light, lots of air. */
-[data-skin='daylight'] {
-  --color-ink: #f5f6f8;
-  --color-panel: #ffffff;
-  --color-line: #e3e5ea;
-  --color-muted: #6a7180;
-  --color-saffron: #0a5cff;
-  --color-fg: #10131a;
-  --color-onaccent: #ffffff;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
-  --radius-2xl: 12px;
 }
 
 html,
@@ -114,15 +21,11 @@ body,
 
 body {
   margin: 0;
-  background: #0b0d14;
+  background: var(--color-ink);
+  color: var(--color-fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
-}
-
-[data-skin] {
-  background: var(--color-ink);
-  color: var(--color-fg);
 }
 
 button {
@@ -131,11 +34,4 @@ button {
 
 button:disabled {
   cursor: not-allowed;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-ticker,
-  .animate-flash {
-    animation: none;
-  }
 }

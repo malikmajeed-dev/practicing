@@ -1,15 +1,19 @@
 import { useMemo, useState } from 'react'
+import { X } from 'lucide-react'
+import { guessCountry, type Country } from '../lib/geo'
 import type { Language } from '../types'
 
 interface Props {
   languages: Language[]
-  onPick: (language: Language) => Promise<string | null>
+  countries: Country[]
+  onPick: (language: Language, country: string) => Promise<string | null>
   onClose: () => void
 }
 
-export function LanguagePicker({ languages, onPick, onClose }: Props) {
+export function LanguagePicker({ languages, countries, onPick, onClose }: Props) {
   const [query, setQuery] = useState('')
   const [chosen, setChosen] = useState<Language | null>(null)
+  const [country, setCountry] = useState(() => guessCountry() ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -22,11 +26,13 @@ export function LanguagePicker({ languages, onPick, onClose }: Props) {
     )
   }, [languages, query])
 
+  const known = countries.some((c) => c.code === country)
+
   const confirm = async () => {
-    if (!chosen) return
+    if (!chosen || !known) return
     setSaving(true)
     setError(null)
-    const err = await onPick(chosen)
+    const err = await onPick(chosen, country)
     setSaving(false)
     if (err) setError(err)
   }
@@ -49,9 +55,9 @@ export function LanguagePicker({ languages, onPick, onClose }: Props) {
           <button
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg px-2 py-1 text-muted hover:bg-fg/5 hover:text-fg"
+            className="rounded-lg p-1 text-muted hover:bg-fg/5 hover:text-fg"
           >
-            ✕
+            <X size={18} />
           </button>
         </div>
         <div className="px-5">
@@ -91,10 +97,25 @@ export function LanguagePicker({ languages, onPick, onClose }: Props) {
           ))}
         </ul>
         <div className="border-t border-line p-4">
+          <label className="mb-3 block text-sm">
+            <span className="text-muted">Where do you live?</span>
+            <select
+              value={known ? country : ''}
+              onChange={(e) => setCountry(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-line bg-ink px-3 py-2 text-sm outline-none focus:border-saffron"
+            >
+              <option value="">Choose a country</option>
+              {countries.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
           {error && <p className="mb-2 text-sm text-red-400">{error}</p>}
           <button
             onClick={confirm}
-            disabled={!chosen || saving}
+            disabled={!chosen || !known || saving}
             className="w-full rounded-lg bg-saffron px-4 py-2.5 text-sm font-semibold text-onaccent disabled:opacity-40"
           >
             {saving ? 'Saving…' : chosen ? `Play for ${chosen.name}` : 'Pick a language'}
