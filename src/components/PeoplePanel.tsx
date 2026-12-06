@@ -34,7 +34,7 @@ export function PeoplePanel({ b, chat }: Props) {
   return (
     <aside
       aria-label="People"
-      className="fixed inset-x-0 bottom-0 z-20 flex h-[75vh] flex-col border-t border-line bg-panel md:inset-y-0 md:left-auto md:right-0 md:h-auto md:w-[380px] md:border-l md:border-t-0"
+      className="fixed inset-x-0 bottom-0 z-20 flex h-[75vh] flex-col border-t border-line bg-panel md:inset-y-0 md:left-auto md:right-0 md:h-auto md:w-[340px] md:border-l md:border-t-0"
     >
       {thread ? (
         <Thread b={b} chat={chat} connection={thread} title={aliasOf(other(thread))} subtitle={describe(other(thread))} />

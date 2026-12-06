@@ -63,8 +63,18 @@ export function Night({ b, chat }: { b: Boli; chat: Chat }) {
             </h1>
             <p className="mt-1 hidden text-sm text-muted sm:block">Put your mother tongue on the map.</p>
           </div>
-          <div className="pointer-events-auto w-full max-w-[17rem]">
-            <SearchBox b={b} />
+          <div className="pointer-events-auto flex min-w-0 flex-1 items-center justify-end gap-2">
+            {(b.selected || b.country) && (
+              <button
+                onClick={b.resetView}
+                className="flex h-[38px] shrink-0 items-center gap-1.5 rounded-md border border-saffron bg-ink/85 px-3 text-xs font-medium text-saffron backdrop-blur hover:bg-saffron hover:text-onaccent"
+              >
+                <X size={14} /> Clear
+              </button>
+            )}
+            <div className="w-full max-w-[17rem]">
+              <SearchBox b={b} />
+            </div>
           </div>
         </header>
         <GlobeView
@@ -79,14 +89,6 @@ export function Night({ b, chat }: { b: Boli; chat: Chat }) {
           spots={spots}
           onSelect={b.select}
         />
-        {(b.selected || b.country) && (
-          <button
-            onClick={b.resetView}
-            className="absolute left-1/2 top-20 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-saffron bg-ink/85 px-4 py-2 text-sm font-medium text-saffron backdrop-blur hover:bg-saffron hover:text-onaccent md:top-24"
-          >
-            <X size={15} /> Clear and show the whole world
-          </button>
-        )}
         <Contributors b={b} chat={chat} now={now} />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden items-end justify-between p-7 md:flex">
           <div className="pointer-events-auto flex items-end gap-3">

@@ -28,7 +28,7 @@ export function LanguageSheet({ b }: { b: Boli }) {
   return (
     <aside
       aria-label={lang.name}
-      className="fixed inset-x-0 bottom-0 z-20 flex max-h-[70vh] flex-col border-t border-line bg-panel md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[380px] md:border-l md:border-t-0"
+      className="fixed inset-x-0 bottom-0 z-20 flex max-h-[70vh] flex-col border-t border-line bg-panel md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[340px] md:border-l md:border-t-0"
     >
       <div className="border-b border-line p-5">
         <button onClick={() => b.select(null)} className="flex items-center gap-1.5 text-xs font-medium text-muted hover:text-fg">
