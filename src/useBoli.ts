@@ -344,6 +344,13 @@ export function useBoli() {
     setSelectedId(null)
   }
 
+  /** Back to the whole world: no language selected, no country filter. */
+  const resetView = () => {
+    setSelectedId(null)
+    setCountryCode(null)
+    setCountryStats(null)
+  }
+
   const canPost = !!userId && !loading && !loadError
   const postLabel = !userId
     ? authError
@@ -368,6 +375,7 @@ export function useBoli() {
     country,
     countryLangIds,
     setCountry,
+    resetView,
     myLanguage,
     myLanguageId,
     myCountry,

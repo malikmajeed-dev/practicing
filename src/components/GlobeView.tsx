@@ -32,6 +32,21 @@ export interface Spot {
   lng: number
   count: number
   color: string
+  /** Set on one spot per country: the country's name and its total, shown as a callout. */
+  name?: string
+  total?: number
+}
+
+/** Something on the map that gets a name on a leader line. */
+interface Mark {
+  key: string
+  name: string
+  color: string
+  value: number
+  lat: number
+  lng: number
+  /** Opens this language when the name is clicked. */
+  languageId?: number
 }
 
 interface Ring {
@@ -96,6 +111,7 @@ export function GlobeView({
   const globeRef = useRef<GlobeMethods | undefined>(undefined)
   const flights = useRef<Flight[]>([])
   const flown = useRef(new Set<string>())
+  const focused = useRef(false)
   const [ready, setReady] = useState(false)
   const [size, setSize] = useState({ w: 0, h: 0 })
 
@@ -262,20 +278,53 @@ export function GlobeView({
       g.controls().autoRotate = false
       // Stay wide enough to see where around the world it was posted from.
       g.pointOfView({ lat: lang.hq_lat, lng: lang.hq_lng, altitude: 2 }, 900)
+      focused.current = true
     } else if (country) {
       g.controls().autoRotate = false
       const altitude = Math.min(2, Math.max(0.7, country.span / 24))
       g.pointOfView({ lat: country.lat, lng: country.lng, altitude }, 900)
+      focused.current = true
+    } else if (focused.current) {
+      // The view was cleared: pull back to the whole world and turn again.
+      focused.current = false
+      const { lat, lng } = g.pointOfView()
+      g.pointOfView({ lat, lng, altitude: 2.2 }, 900)
+      g.controls().autoRotate = true
     }
   }, [selectedId, country, byId, ready])
 
   const borders = useMemo(() => (country ? [country.feature] : []), [country])
   // In a country view the names move off the map into callouts with leader lines.
   const callouts = country != null && selectedId == null
-  const calloutLangs = useMemo(
-    () => (callouts && countryLangIds ? languages.filter((l) => countryLangIds.has(l.id)) : []),
-    [callouts, countryLangIds, languages],
-  )
+  const marks = useMemo<Mark[]>(() => {
+    if (callouts && countryLangIds) {
+      return languages
+        .filter((l) => countryLangIds.has(l.id))
+        .map((l) => ({
+          key: `l${l.id}`,
+          name: l.name,
+          color: l.color,
+          value: points[l.id] ?? 0,
+          lat: l.hq_lat,
+          lng: l.hq_lng,
+          languageId: l.id,
+        }))
+    }
+    // A selected language: name each country it was posted from.
+    if (selectedId != null) {
+      return spots
+        .filter((s) => s.name)
+        .map((s) => ({
+          key: `s${s.lat},${s.lng}`,
+          name: s.name as string,
+          color: s.color,
+          value: s.total ?? s.count,
+          lat: s.lat,
+          lng: s.lng,
+        }))
+    }
+    return []
+  }, [callouts, countryLangIds, languages, points, selectedId, spots])
   const countryAltitude = country ? Math.min(2, Math.max(0.7, country.span / 24)) : null
   // Marks are sized in map units, so shrink them when the camera moves in close.
   const zoom = selectedId != null ? 0.9 : countryAltitude ? Math.max(0.3, countryAltitude / 2.2) : 1
@@ -350,11 +399,10 @@ export function GlobeView({
           ringRepeatPeriod={900}
         />
       )}
-      {ready && calloutLangs.length > 0 && (
+      {ready && marks.length > 0 && (
         <Callouts
           globe={globeRef}
-          languages={calloutLangs}
-          points={points}
+          marks={marks}
           width={size.w}
           height={size.h}
           onSelect={onSelect}
@@ -365,10 +413,11 @@ export function GlobeView({
 }
 
 interface Callout {
-  id: number
+  key: string
   name: string
   color: string
-  pts: number
+  value: number
+  languageId?: number
   side: 'left' | 'right'
   /** The dot on the map. */
   x: number
@@ -380,18 +429,16 @@ interface Callout {
 
 const GAP = 26
 
-/** Names set out in two tidy columns beside the country, each joined to its dot by a line. */
+/** Names set out in two tidy columns beside the map marks, each joined to its mark by a line. */
 function Callouts({
   globe,
-  languages,
-  points,
+  marks,
   width,
   height,
   onSelect,
 }: {
   globe: RefObject<GlobeMethods | undefined>
-  languages: Language[]
-  points: Record<number, number>
+  marks: Mark[]
   width: number
   height: number
   onSelect: (id: number) => void
@@ -407,17 +454,17 @@ function Callouts({
       if (!g) return
       const cam = g.camera().position
       const r = g.getGlobeRadius()
-      const seen: { l: Language; x: number; y: number }[] = []
-      for (const l of languages) {
+      const seen: { m: Mark; x: number; y: number }[] = []
+      for (const m of marks) {
         // Skip dots on the far side of the globe or outside the view.
-        const p = g.getCoords(l.hq_lat, l.hq_lng, 0)
+        const p = g.getCoords(m.lat, m.lng, 0)
         if (p.x * cam.x + p.y * cam.y + p.z * cam.z < r * r * 1.05) continue
-        const s = g.getScreenCoords(l.hq_lat, l.hq_lng, 0.012)
+        const s = g.getScreenCoords(m.lat, m.lng, 0.012)
         if (s.x < 0 || s.x > width || s.y < 70 || s.y > height) continue
-        seen.push({ l, x: s.x, y: s.y })
+        seen.push({ m, x: s.x, y: s.y })
       }
       // On wide screens the contributors list sits on the left, so keep names clear of it.
-      const leftMin = width >= 680 ? 372 : 120
+      const leftMin = width >= 680 ? 410 : 120
       const next: Callout[] = []
       if (seen.length > 0) {
         const cx = seen.reduce((a, b) => a + b.x, 0) / seen.length
@@ -433,10 +480,11 @@ function Callouts({
           const top = Math.max(96, Math.min(height - 40 - span, mid - span / 2))
           col.forEach((c, i) => {
             next.push({
-              id: c.l.id,
-              name: c.l.name,
-              color: c.l.color,
-              pts: points[c.l.id] ?? 0,
+              key: c.m.key,
+              name: c.m.name,
+              color: c.m.color,
+              value: c.m.value,
+              languageId: c.m.languageId,
               side,
               x: Math.round(c.x),
               y: Math.round(c.y),
@@ -446,7 +494,7 @@ function Callouts({
           })
         }
       }
-      const key = next.map((c) => `${c.id}:${c.x}:${c.y}:${c.lx}:${c.ly}`).join('|')
+      const key = next.map((c) => `${c.key}:${c.x}:${c.y}:${c.lx}:${c.ly}`).join('|')
       if (key !== last.current) {
         last.current = key
         setList(next)
@@ -454,7 +502,7 @@ function Callouts({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [globe, languages, points, width, height])
+  }, [globe, marks, width, height])
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -463,7 +511,7 @@ function Callouts({
           const elbow = c.side === 'left' ? c.lx + 22 : c.lx - 22
           const end = c.side === 'left' ? c.lx + 6 : c.lx - 6
           return (
-            <g key={c.id}>
+            <g key={c.key}>
               <polyline
                 points={`${c.x},${c.y} ${elbow},${c.ly} ${end},${c.ly}`}
                 fill="none"
@@ -477,18 +525,19 @@ function Callouts({
       </svg>
       {list.map((c) => (
         <button
-          key={c.id}
-          onClick={() => onSelect(c.id)}
+          key={c.key}
+          disabled={c.languageId == null}
+          onClick={() => c.languageId != null && onSelect(c.languageId)}
           style={
             c.side === 'left'
               ? { right: width - c.lx, top: c.ly - 11 }
               : { left: c.lx, top: c.ly - 11 }
           }
-          className="pointer-events-auto absolute flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded bg-ink/75 px-2 text-xs font-medium hover:bg-panel"
+          className="pointer-events-auto absolute flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded bg-ink/75 px-2 text-xs font-medium enabled:hover:bg-panel disabled:cursor-default"
         >
           <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
           {c.name}
-          <span className="tabular-nums text-muted">{c.pts}</span>
+          <span className="tabular-nums text-muted">{c.value}</span>
         </button>
       ))}
     </div>

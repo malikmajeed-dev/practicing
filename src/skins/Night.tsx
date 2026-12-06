@@ -5,6 +5,7 @@ import { GlobeView, type Spot } from '../components/GlobeView'
 import { QrCaption, QrCode } from '../components/QrCard'
 import { SearchBox } from '../components/SearchBox'
 import { compact, timeAgo } from '../lib/format'
+import { regionName } from '../lib/geo'
 import { CATEGORY_LABEL } from '../types'
 import type { Boli } from '../useBoli'
 import type { Chat } from '../useChat'
@@ -16,19 +17,31 @@ const show = (n: number | null) => (n == null ? '–' : compact(n))
 export function Night({ b, chat }: { b: Boli; chat: Chat }) {
   const now = useNow()
   const chatBadge = chat.badge
-  // Everywhere the selected language was posted from, one mark per place.
+  // Everywhere the selected language was posted from: one mark per place, one name per country.
   const spots = useMemo<Spot[]>(() => {
     if (!b.selected) return []
-    const places = new Map<string, Spot>()
+    const places = new Map<string, Spot & { country: string | null }>()
     for (const p of b.posts) {
       if (p.language_id !== b.selected.id) continue
       const key = `${p.lat},${p.lng}`
       const spot = places.get(key)
       if (spot) spot.count += 1
-      else places.set(key, { lat: p.lat, lng: p.lng, count: 1, color: b.selected.color })
+      else places.set(key, { lat: p.lat, lng: p.lng, count: 1, color: b.selected.color, country: p.country })
     }
-    return [...places.values()]
-  }, [b.posts, b.selected])
+    const list = [...places.values()]
+    const byCountry = new Map<string, typeof list>()
+    for (const s of list) {
+      if (!s.country) continue
+      byCountry.set(s.country, [...(byCountry.get(s.country) ?? []), s])
+    }
+    // The busiest place in each country carries that country's name and total.
+    for (const [code, group] of byCountry) {
+      const anchor = group.reduce((x, y) => (y.count > x.count ? y : x))
+      anchor.name = regionName(code, b.countries) ?? code
+      anchor.total = group.reduce((n, s) => n + s.count, 0)
+    }
+    return list
+  }, [b.posts, b.selected, b.countries])
   const { share, copied } = useShare()
   const stats = [
     { label: 'Languages', value: b.stats.languages },
@@ -66,6 +79,14 @@ export function Night({ b, chat }: { b: Boli; chat: Chat }) {
           spots={spots}
           onSelect={b.select}
         />
+        {(b.selected || b.country) && (
+          <button
+            onClick={b.resetView}
+            className="absolute left-1/2 top-20 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-saffron bg-ink/85 px-4 py-2 text-sm font-medium text-saffron backdrop-blur hover:bg-saffron hover:text-onaccent md:top-24"
+          >
+            <X size={15} /> Clear and show the whole world
+          </button>
+        )}
         <Contributors b={b} chat={chat} now={now} />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden items-end justify-between p-7 md:flex">
           <div className="pointer-events-auto flex items-end gap-3">
